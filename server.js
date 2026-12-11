@@ -33,7 +33,7 @@ const {
   backfillFromRRD, checkBackfillAvailability, getBackfillInfo,
 } = require('./src/lib/stats-engine');
 const { getCachedRoute, upsertCachedRoute, getCachedRegistration, getCachedOpenSky } = require('./src/db/routes');
-const { routeNearHome, routeOnPath, haversineKm } = require('./src/lib/geo');
+const { routeNearHome, routeOnPath, haversineKm, getHome } = require('./src/lib/geo');
 const { assessLiveRoute, RouteRejectionRegistry } = require('./src/lib/route-quality');
 const { publicRouteConfidence } = require('./src/lib/route-confidence');
 const { getSetting, getAllSettings, getRedactedSettings, getSchema, updateSettings } = require('./src/db/settings');
@@ -232,8 +232,16 @@ function flagInterestingAircraft(aircraft) {
 const app  = express();
 const PORT = process.env.RADAR_DASH_PORT || 3010;
 
-// Trust X-Forwarded-For from upstream proxy (NPM)
-app.set('trust proxy', 1);
+// Trusted proxy hops — DEPLOYMENT-SPECIFIC, default UNTRUSTED. This was
+// hardcoded to 1, but direct access (exposed :3010) is also supported: a
+// direct caller could then forge X-Forwarded-For to control req.ip — a fresh
+// rate-limit bucket per request (brute-forcing /admin/login past its throttle)
+// and a spoofed private address for the /links LAN gate. Behind a reverse
+// proxy / ingress, set TRUST_PROXY to the number of hops (usually 1); named
+// subnets and CSV values express supports (e.g. "loopback, uniquelocal") also
+// work. Unset = X-Forwarded-For ignored, req.ip is the socket address.
+const TRUST_PROXY = process.env.TRUST_PROXY || '';
+app.set('trust proxy', /^\d+$/.test(TRUST_PROXY) ? Number(TRUST_PROXY) : (TRUST_PROXY || false));
 
 // Security headers
 app.use(helmet({ contentSecurityPolicy: false, crossOriginEmbedderPolicy: false }));
@@ -252,6 +260,8 @@ app.use('/admin/stats/reaggregate', rateLimit({ windowMs: 3_600_000, max:  20 })
 app.use('/api/adsb/route',     rateLimit({ windowMs:    60_000, max: 60 }));
 
 // ── Admin auth ───────────────────────────────────────────────────
+const adminAuth = require('./src/lib/admin-auth');
+const timingEqual = adminAuth.timingEqual;
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN;
 // Trust an authenticating proxy's identity header (e.g. Cloudflare Access).
 // OPT-IN (default off): the header is trivially spoofable by anything that can reach
@@ -270,28 +280,99 @@ if (ADMIN_NO_AUTH) {
     : '[server] ADMIN_TOKEN not set — /admin is fully locked. Set ADMIN_TOKEN (and/or ADMIN_TRUST_PROXY_HEADER=true behind a proxy) to enable access.');
 }
 
+// Cookie session: the browser signs in once (login form, or a one-time ?token=
+// URL) and gets an HttpOnly cookie, so the token never has to live in the URL
+// (URLs leak via history, logs and referrers). The cookie value is `exp.hmac`
+// signed with ADMIN_TOKEN (see src/lib/admin-auth.js): stateless, expiry
+// enforced server-side, and rotating the token invalidates every cookie.
+const ADMIN_COOKIE = 'contrail_admin';
+const ADMIN_COOKIE_MAX_AGE = 30 * 86_400; // seconds
+function readCookie(req, name) {
+  const header = req.headers.cookie;
+  if (!header) return null;
+  for (const part of header.split(';')) {
+    const eq = part.indexOf('=');
+    if (eq > -1 && part.slice(0, eq).trim() === name) return part.slice(eq + 1).trim();
+  }
+  return null;
+}
+function setAdminCookie(req, res) {
+  const secure = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  res.setHeader('Set-Cookie',
+    `${ADMIN_COOKIE}=${adminAuth.issueCookie(ADMIN_TOKEN, ADMIN_COOKIE_MAX_AGE)}; Path=/admin; HttpOnly; SameSite=Strict; ` +
+    `Max-Age=${ADMIN_COOKIE_MAX_AGE}${secure ? '; Secure' : ''}`);
+}
+
+const _esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+// Only ever bounce back into /admin — never an attacker-supplied destination.
+const safeAdminDest = p =>
+  (typeof p === 'string' && p.startsWith('/admin') && !p.startsWith('//')) ? p : '/admin/settings';
+function loginPage(dest, failed = false) {
+  return '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Sign in</title>' +
+    '<meta name="viewport" content="width=device-width, initial-scale=1.0">' +
+    '<style>body{background:#0d1117;color:#e6edf3;font-family:ui-monospace,monospace;' +
+    'display:flex;align-items:center;justify-content:center;height:100vh;margin:0}' +
+    '.box{text-align:center}.title{font-size:20px;margin-bottom:16px}' +
+    '.err{color:#f85149;font-size:13px;margin-bottom:12px}' +
+    'input{background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;' +
+    'padding:8px 10px;font:inherit;width:220px}' +
+    'button{background:#238636;color:#fff;border:0;border-radius:6px;padding:8px 14px;' +
+    'font:inherit;margin-left:8px;cursor:pointer}</style></head><body>' +
+    '<div class="box"><div class="title">Admin sign in</div>' +
+    (failed ? '<div class="err">Wrong token.</div>' : '') +
+    `<form method="post" action="/admin/login">` +
+    `<input type="hidden" name="next" value="${_esc(dest)}">` +
+    '<input type="password" name="token" placeholder="Admin token" autofocus autocomplete="current-password">' +
+    '<button>Sign in</button></form></div></body></html>';
+}
+
+// Login/logout sit BEFORE the gate — they must work without a session.
+app.post('/admin/login', rateLimit({ windowMs: 15 * 60_000, max: 10 }),
+  express.urlencoded({ extended: false }), (req, res) => {
+    const dest = safeAdminDest(req.body && req.body.next);
+    const token = (req.body && req.body.token) || '';
+    if (ADMIN_TOKEN && token && timingEqual(token, ADMIN_TOKEN)) {
+      setAdminCookie(req, res);
+      return res.redirect(302, dest);
+    }
+    return res.status(401).type('html').send(loginPage(dest, true));
+  });
+app.get('/admin/logout', (req, res) => {
+  res.setHeader('Set-Cookie', `${ADMIN_COOKIE}=; Path=/admin; HttpOnly; Max-Age=0`);
+  res.redirect(302, '/');
+});
+
 app.use('/admin', (req, res, next) => {
   // 0) Explicit local opt-out — auth fully disabled for trusted networks.
   if (ADMIN_NO_AUTH) return next();
   // 1) Authenticating proxy (Cloudflare Access / Zero Trust) — verified requests
   //    arrive with this header, so no app token is needed in-browser.
   if (TRUST_PROXY_AUTH && req.headers['cf-access-authenticated-user-email']) return next();
-  // 2) Shared token — LAN/CLI fallback that bypasses the proxy edge.
   if (ADMIN_TOKEN) {
+    // 2) Cookie session (issued by /admin/login or a one-time ?token= URL);
+    //    expiry is inside the signed value, enforced here, not just by Max-Age.
+    const cookie = readCookie(req, ADMIN_COOKIE);
+    if (cookie && adminAuth.verifyCookie(ADMIN_TOKEN, cookie)) return next();
+    // 3) Shared token — header for CLI/scripts, query for back-compat.
     const token = req.headers['x-admin-token'] || req.query.token;
-    if (token === ADMIN_TOKEN) return next();
+    if (token && timingEqual(token, ADMIN_TOKEN)) {
+      // Browser navigation with the token in the URL: convert it to a cookie
+      // and strip it from the address bar so it never reaches history/logs.
+      // Explicit text/html Accept only — curl/fetch send */* and expect the
+      // response body, not a redirect.
+      if (req.method === 'GET' && req.query.token &&
+          (req.headers.accept || '').includes('text/html')) {
+        setAdminCookie(req, res);
+        const u = new URL(req.originalUrl, 'http://internal');
+        u.searchParams.delete('token');
+        return res.redirect(302, u.pathname + u.search);
+      }
+      return next();
+    }
   }
-  // 3) Otherwise fail closed (previously fell open when no token was configured).
+  // 4) Otherwise fail closed; browsers get the sign-in form.
   if (req.accepts('html') && !req.xhr) {
-    return res.status(401).send(
-      '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Unauthorized</title>' +
-      '<style>body{background:#0d1117;color:#e6edf3;font-family:ui-monospace,monospace;' +
-      'display:flex;align-items:center;justify-content:center;height:100vh;margin:0}' +
-      '.box{text-align:center}.code{color:#f85149;font-size:48px;margin-bottom:12px}' +
-      '.msg{color:#8b949e;font-size:14px}</style></head><body>' +
-      '<div class="box"><div class="code">401</div>' +
-      '<div class="msg">Append <code>?token=YOUR_TOKEN</code> to the URL.</div></div></body></html>'
-    );
+    return res.status(401).type('html').send(loginPage(req.originalUrl));
   }
   return res.status(401).json({ error: 'Unauthorized' });
 });
@@ -1476,7 +1557,12 @@ app.get('/admin/wall', (req, res) => {
 });
 app.get('/admin/wall/editor', (req, res) => {
   res.set('Cache-Control', 'no-store');
-  res.sendFile(path.join(__dirname, 'src', 'views', 'wall-admin.html'));
+  // Rendered per-request (not cached): the station position can be adopted
+  // from the receiver at runtime, after startup.
+  const html = renderTokens(
+    fs.readFileSync(path.join(__dirname, 'src', 'views', 'wall-admin.html'), 'utf8'),
+    { ...BRAND_TOKENS, '{{STATION_POS}}': JSON.stringify(getHome()) });
+  res.type('html').send(html);
 });
 app.get('/admin/wall/data', (req, res) => {
   res.set('Cache-Control', 'no-store');
@@ -1655,49 +1741,18 @@ app.delete('/admin/feeders/:key', (req, res) => {
 });
 
 // ── Branding (configurable; generic defaults so forks stay unbranded) ──
-const BRAND_NAME   = process.env.BRAND_NAME   || 'radar';
-const BRAND_DOMAIN = process.env.BRAND_DOMAIN || '';            // e.g. "example.com"; empty = name only
-const PARENT_URL   = process.env.PARENT_LINK_URL   || '';        // e.g. "https://example.com"; empty = hide link
-const PARENT_LABEL = process.env.PARENT_LINK_LABEL || '← Home';
-
-const BRAND_TITLE  = BRAND_DOMAIN ? `${BRAND_NAME} · ${BRAND_DOMAIN}` : BRAND_NAME;
-const BRAND_HOST   = BRAND_DOMAIN ? `${BRAND_NAME}.${BRAND_DOMAIN}` : BRAND_NAME;
-const BRAND_HEADER = BRAND_DOMAIN
-  ? `<span id="brand-radar">${BRAND_NAME}</span><span id="brand-sep">/</span><span id="brand-domain">${BRAND_DOMAIN}</span>`
-  : `<span id="brand-radar">${BRAND_NAME}</span>`;
-const PARENT_LINK = PARENT_URL
-  ? `<a class="hide-narrow" href="${PARENT_URL}" target="_blank" style="font-size:12px;color:var(--muted);text-decoration:none" onmouseover="this.style.color='var(--blue-lt)'" onmouseout="this.style.color='var(--muted)'">${PARENT_LABEL}</a>
-    <span class="hide-narrow" style="color:var(--border);font-size:12px">|</span>`
-  : '';
-const PARENT_LINK_FEEDER = PARENT_URL
-  ? `<a class="back-link hide-narrow" href="${PARENT_URL}" target="_blank">${PARENT_LABEL}</a>`
-  : '';
-const PARENT_LINK_MOBILE = PARENT_URL
-  ? `<a href="${PARENT_URL}" target="_blank" rel="noopener">${PARENT_LABEL}</a>`
-  : '';
+// Token values live in src/lib/branding.js so the server and tests share one
+// substitution map; see that module for the available env vars.
+const { buildTokens, render: renderTokens } = require('./src/lib/branding');
+const BRAND_TOKENS = buildTokens(process.env);
 
 const APP_VERSION = require('./package.json').version;
-
-const BRAND_TOKENS = {
-  '{{BRAND_TITLE}}':  BRAND_TITLE,
-  '{{BRAND_NAME}}':   BRAND_NAME,
-  '{{BRAND_HOST}}':   BRAND_HOST,
-  '{{BRAND_HEADER}}': BRAND_HEADER,
-  '{{PARENT_LINK}}':  PARENT_LINK,
-  '{{PARENT_LINK_MOBILE}}': PARENT_LINK_MOBILE,
-  '{{PARENT_LINK_FEEDER}}': PARENT_LINK_FEEDER,
-  '{{VERSION}}':      APP_VERSION,
-  '{{GRAFANA_URL}}':    process.env.GRAFANA_URL || '#',
-  '{{PROMETHEUS_URL}}':  process.env.PROMETHEUS_URL || '#',
-  '{{INFLUXDB_URL}}':    process.env.INFLUXDB_URL || '#',
-};
 
 const _htmlCache = new Map();
 function sendBranded(res, relPath, type = 'html') {
   let html = _htmlCache.get(relPath);
   if (html === undefined) {
-    html = fs.readFileSync(path.join(__dirname, 'public', relPath), 'utf8');
-    for (const [tok, val] of Object.entries(BRAND_TOKENS)) html = html.split(tok).join(val);
+    html = renderTokens(fs.readFileSync(path.join(__dirname, 'public', relPath), 'utf8'), BRAND_TOKENS);
     _htmlCache.set(relPath, html);
   }
   res.type(type).send(html);
@@ -1732,9 +1787,7 @@ app.get(['/links', '/links.html'], (req, res) => {
   }
 
   // Replace standard branding tokens
-  for (const [tok, val] of Object.entries(BRAND_TOKENS)) {
-    html = html.split(tok).join(val);
-  }
+  html = renderTokens(html, BRAND_TOKENS);
 
   // Fallbacks must stay generic (localhost) — real internal URLs come from env.
   const ADSB_HOST = process.env.ADSB_HOST || '127.0.0.1';
