@@ -17,7 +17,8 @@
   integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
   integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-<script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
+<script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"
+  integrity="sha256-65UqrlgGoRAnKfKRuriH3eeDrOhZgZo1SCenduc+SGo=" crossorigin=""></script>
 <style>
 :root {
   --bg:      #0d1117;
@@ -379,7 +380,7 @@ table.ht .ht-muted { color: var(--muted); }
  <div id="header-inner">
   <div id="header-left">
     <span class="v1-brand"><span class="v1-radar-mark" aria-hidden="true"></span><span>Contrail</span></span>
-    <span class="v1-location">Live over Chicagoland</span>
+    <span class="v1-location">{{HEADER_TAGLINE}}</span>
   </div>
   <div id="header-right">
     <nav class="v1-nav" aria-label="Primary navigation">
@@ -1335,6 +1336,7 @@ document.querySelectorAll('.tab').forEach(tab => {
 let pathsMap = null, pathsLayer = null, heatLayer = null, pathsTimer = null;
 let pathsMode = 'lines', pathsData = null;
 const STATION = { lat: null, lon: null };  // populated from the API's station field
+const MAP_TILES = {{MAP_TILE_CONFIG}}; // server-injected basemap config (MAP_TILE_* env vars)
 
 // ── Native v1 live radar map ───────────────────────────────────
 let nativeRadarMap = null;
@@ -1404,10 +1406,10 @@ function initNativeRadar(station) {
     attributionControl: true,
     preferCanvas: true
   }).setView([station.lat, station.lon], 8);
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-    maxZoom: 19,
-    subdomains: 'abcd',
-    attribution: '&copy; OpenStreetMap contributors &copy; CARTO'
+  L.tileLayer(MAP_TILES.url, {
+    maxZoom: MAP_TILES.maxZoom,
+    subdomains: MAP_TILES.subdomains,
+    attribution: MAP_TILES.attribution
   }).addTo(nativeRadarMap);
   nativeStationMarker = L.marker([station.lat, station.lon], {
     icon: L.divIcon({ className: 'v1-station-marker', iconSize: [18, 18], iconAnchor: [9, 9] }),
@@ -1556,8 +1558,8 @@ function initPathsMap() {
   pathsMap = L.map('paths-map', { zoomControl: true, attributionControl: false })
     .setView(STATION.lat != null ? [STATION.lat, STATION.lon] : [30, 0],
              STATION.lat != null ? 7 : 2); // world view until the API supplies the station
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-    { maxZoom: 19, subdomains: 'abcd' }).addTo(pathsMap);
+  L.tileLayer(MAP_TILES.url,
+    { maxZoom: MAP_TILES.maxZoom, subdomains: MAP_TILES.subdomains }).addTo(pathsMap);
   pathsLayer = L.layerGroup().addTo(pathsMap);
   const legend = L.control({ position: 'topright' });
   legend.onAdd = () => { const d = L.DomUtil.create('div', 'paths-legend'); d.id = 'paths-legend'; return d; };

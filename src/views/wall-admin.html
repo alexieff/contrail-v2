@@ -3,8 +3,10 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="robots" content="noindex,nofollow"><title>Flight Wall · Setup</title>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <style>
     :root{color-scheme:dark;--bg:#0d1117;--panel:#111a26;--line:#1e3a5f;--text:#e6edf3;--muted:#8b949e;--blue:#58a6ff;--green:#3fb950;--red:#f85149}
     *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px ui-monospace,SFMono-Regular,Menlo,monospace}a{color:var(--blue)}
@@ -46,7 +48,9 @@
   const nightDefaults={enabled:false,start:'21:00',end:'06:00',theme:'midnight',brightness_percent:55};
   const dayOptions=[['sun','Sun'],['mon','Mon'],['tue','Tue'],['wed','Wed'],['thu','Thu'],['fri','Fri'],['sat','Sat']];
   let config={areas:[],presets:[],followed_flights:[],displays:[]}, selectedType='area', selectedId=null, layer, markers=[];
-  const map=L.map('map').setView([41.88,-87.9],8); L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'© OpenStreetMap'}).addTo(map);
+  const MAP_TILES={{MAP_TILE_CONFIG}}, STATION_POS={{STATION_POS}}; // server-injected
+  const map=L.map('map').setView(STATION_POS?[STATION_POS.lat,STATION_POS.lon]:[20,0],STATION_POS?8:2);
+  L.tileLayer(MAP_TILES.url,{maxZoom:MAP_TILES.maxZoom,subdomains:MAP_TILES.subdomains,attribution:MAP_TILES.attribution}).addTo(map);
   const slug=s=>String(s||'').trim().toLowerCase().replace(/[^a-z0-9-]+/g,'-').replace(/^-+|-+$/g,'').slice(0,48);
   const val=(id,numeric=false)=>numeric?Number($(id).value):$(id).value.trim();
   const csv=id=>val(id).split(',').map(x=>x.trim()).filter(Boolean);

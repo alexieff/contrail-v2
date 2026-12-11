@@ -5,13 +5,40 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 
-const wall = fs.readFileSync(path.join(__dirname, '../public/wall.html'), 'utf8');
-const admin = fs.readFileSync(path.join(__dirname, '../src/views/wall-admin.html'), 'utf8');
+const { buildTokens, render } = require('../src/lib/branding');
+
+// Pages ship with {{TOKEN}} placeholders; parse them the way the server
+// serves them — after token substitution (see src/lib/branding.js).
+const tokens = buildTokens({});
+const rawWall = fs.readFileSync(path.join(__dirname, '../public/wall.html'), 'utf8');
+const rawAdmin = fs.readFileSync(path.join(__dirname, '../src/views/wall-admin.html'), 'utf8');
+const wall = render(rawWall, tokens);
+const admin = render(rawAdmin, { ...tokens, '{{STATION_POS}}': 'null' });
 const script = html => html.slice(html.indexOf('<script>') + 8, html.lastIndexOf('</script>'));
 
 test('wall and display-profile editor browser scripts parse', () => {
   assert.doesNotThrow(() => new Function(script(wall)));
   assert.doesNotThrow(() => new Function(script(admin)));
+});
+
+test('map and branding tokens substitute completely and configurably', () => {
+  // The editor map must come from server config, not hardcoded tiles/center.
+  assert.match(rawAdmin, /\{\{MAP_TILE_CONFIG\}\}/);
+  assert.match(rawAdmin, /\{\{STATION_POS\}\}/);
+  for (const page of [wall, admin]) assert.doesNotMatch(page, /\{\{[A-Z_]+\}\}/);
+
+  // {key} in MAP_TILE_URL is substituted server-side with MAP_TILE_API_KEY.
+  const keyed = buildTokens({
+    MAP_TILE_URL: 'https://tiles.example/{z}/{x}/{y}.png?key={key}',
+    MAP_TILE_API_KEY: 'sekret', MAP_TILE_MAX_ZOOM: '17',
+  });
+  const cfg = JSON.parse(keyed['{{MAP_TILE_CONFIG}}']);
+  assert.equal(cfg.url, 'https://tiles.example/{z}/{x}/{y}.png?key=sekret');
+  assert.equal(cfg.maxZoom, 17);
+
+  // The editor centers on the station the server injects, else a world view.
+  const centered = render(rawAdmin, { ...tokens, '{{STATION_POS}}': JSON.stringify({ lat: 1, lon: 2 }) });
+  assert.doesNotThrow(() => new Function(script(centered)));
 });
 
 test('wall exposes every responsive display layout', () => {
