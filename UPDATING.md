@@ -20,7 +20,7 @@ That's it — `./data` is reattached automatically, so your history and settings
 ## Plain `docker run`
 
 ```bash
-docker pull tempeduck/radar-dash:1.11.1
+docker pull ghcr.io/alexieff/radar-dash:1.11.1
 
 docker stop radar-dash && docker rm radar-dash
 
@@ -29,7 +29,7 @@ docker run -d --name radar-dash \
   -v "$(pwd)/data:/app/data" \
   --env-file .env \
   --restart unless-stopped \
-  tempeduck/radar-dash:1.11.1
+  ghcr.io/alexieff/radar-dash:1.11.1
 ```
 
 ## Verifying the update
@@ -41,7 +41,7 @@ docker run -d --name radar-dash \
 ## Notes
 
 - **Pinned tags are recommended.** Edit the Compose `image:` for each intentional
-  upgrade. Use `tempeduck/radar-dash:latest` only if you deliberately want
+  upgrade. Use `ghcr.io/alexieff/radar-dash:latest` only if you deliberately want
   `docker compose pull` to follow every promoted stable release.
 - **Back up** `./data` before a major upgrade if you want a restore point —
   copying the folder while the container is stopped is sufficient.

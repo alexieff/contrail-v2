@@ -18,9 +18,9 @@ const CURRENT = require('../../package.json').version;
 
 const ENABLED = process.env.UPDATE_CHECK_ENABLED !== 'false';
 const CHECK_URL = process.env.UPDATE_CHECK_URL
-  || 'https://raw.githubusercontent.com/tempeduck/contrail/main/package.json';
+  || 'https://raw.githubusercontent.com/alexieff/contrail-v2/main/package.json';
 const DOC_URL = process.env.UPDATE_DOC_URL
-  || 'https://github.com/tempeduck/contrail/blob/main/UPDATING.md';
+  || 'https://github.com/alexieff/contrail-v2/blob/main/UPDATING.md';
 const INTERVAL_MS = Math.max(1, parseInt(process.env.UPDATE_CHECK_INTERVAL_HOURS || '12', 10)) * 3600_000;
 
 // Detect a containerised runtime: explicit env, the Docker sentinel file, or a
