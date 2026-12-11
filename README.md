@@ -9,12 +9,16 @@ enrichment, and a configurable interesting-aircraft watchlist.
 > Node.js / Express + SQLite. Published Docker images support linux/amd64 and
 > linux/arm64.
 
+> This is [alexieff's fork](https://github.com/alexieff/contrail-v2) of
+> [tempeduck/contrail](https://github.com/tempeduck/contrail), publishing its own
+> images to GHCR with configurable branding/basemaps and cookie-based admin auth.
+
 ![radar-dash dashboard](assets/dashboard.png)
 
 ## Docker quick start
 
 ```bash
-git clone https://github.com/tempeduck/contrail.git radar-dash
+git clone https://github.com/alexieff/contrail-v2.git radar-dash
 cd radar-dash
 cp .env.example .env       # set ADSB_HOST and station coordinates
 cp docker-compose.yml.example docker-compose.yml
@@ -235,7 +239,8 @@ tokens, connection failures, and timeouts receive actionable status messages.
 ## Running in Docker
 
 You can run `radar-dash` using the versioned, multi-architecture Docker image
-`tempeduck/radar-dash:1.11.1`.
+`ghcr.io/alexieff/radar-dash:1.11.1` (published by this repo's
+`docker-publish` workflow; multi-arch amd64/arm64 with provenance and SBOM).
 
 ### 1. Set up the compose file
 Copy the example compose file:
@@ -342,6 +347,9 @@ All configuration is via environment variables, loaded from a project-local `.en
 | `RADAR_DASH_PORT` | HTTP port (default `3010`) |
 | `BRAND_NAME` / `BRAND_DOMAIN` | Header branding (purely cosmetic) |
 | `HOME_COUNTRY_ISO` | Domestic vs international breakdowns (default `US`) |
+| `HEADER_TAGLINE` | Header tagline next to the brand (default `Live`) |
+| `MAP_TILE_URL` + `MAP_TILE_API_KEY` | Basemap for all maps; `{key}` in the URL is replaced server-side. CARTO requires a free key since Sept 2026 — append `?key={key}`. Also `MAP_TILE_SUBDOMAINS/ATTRIBUTION/MAX_ZOOM` |
+| `TRUST_PROXY` | Reverse-proxy hops to trust for client IPs (unset = direct access, `X-Forwarded-For` ignored) |
 | `ADMIN_TOKEN` | Protects `/admin/*` — see Security below |
 
 ### Feeder detection
@@ -431,8 +439,11 @@ and the path-heat accumulator. Just back up the `data/` directory.
 The dashboard root is read-only and safe to expose. `/admin/*` (the runtime settings
 page) **fails closed**; you can unlock it in one of these ways:
 
-- **Token (default):** set `ADMIN_TOKEN` and open `/admin/settings?token=YOUR_TOKEN`
-  (or send the `X-Admin-Token` header). Works over the host's IP or a domain alike.
+- **Token + cookie session (default):** set `ADMIN_TOKEN`, open `/admin/settings`,
+  and sign in once — an HttpOnly session cookie (30 days, invalidated when the
+  token changes) keeps you signed in; `/admin/logout` ends it. Scripts can send
+  the `X-Admin-Token` header or `?token=`; a browser visit with `?token=` in the
+  URL converts it to a cookie and strips it from the address bar.
 - **Authenticating proxy:** if a proxy like Cloudflare Access fronts `/admin`, set
   `ADMIN_TRUST_PROXY_HEADER=true` to accept its `cf-access-authenticated-user-email`
   identity header.
@@ -452,6 +463,7 @@ This project relies on excellent community data and services — please respect 
 terms and rate limits:
 
 - [tar1090](https://github.com/wiedehopf/tar1090) / [readsb](https://github.com/wiedehopf/readsb) — receiver software
+- [tempeduck/contrail](https://github.com/tempeduck/contrail) — the upstream project this fork is based on
 - [adsb.im routeset](https://adsb.im) & [adsbdb](https://www.adsbdb.com) — route / registration enrichment
 - [OpenSky Network](https://opensky-network.org) — historical flight lookups
 - [ADSBExchange](https://www.adsbexchange.com) — wide-area track traces
