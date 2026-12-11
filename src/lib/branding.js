@@ -6,8 +6,11 @@ const APP_VERSION = require('../../package.json').version;
 
 // Basemap config for every Leaflet map. Default stays the keyless Carto dark
 // theme; deployments can point at any XYZ provider. A `{key}` placeholder in
-// MAP_TILE_URL is replaced server-side with MAP_TILE_API_KEY so the key never
-// lives in checked-in HTML.
+// MAP_TILE_URL is replaced server-side with MAP_TILE_API_KEY so the key stays
+// out of Git — but it IS shipped to browsers (in the page's MAP_TILES config
+// and every tile request; Leaflet fetches tiles directly). Use a browser-safe
+// basemaps key (e.g. a free CARTO Basemaps key, rate-limited and meant to be
+// public), never a privileged credential.
 function mapTileConfig(env = process.env) {
   const url = (env.MAP_TILE_URL || 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png')
     .replace('{key}', env.MAP_TILE_API_KEY || '');
