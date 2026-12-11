@@ -1,6 +1,6 @@
 services:
   radar-dash:
-    image: ghcr.io/alexieff/radar-dash:1.11.1
+    image: ghcr.io/alexieff/radar-dash:1.12.0
     container_name: radar-dash
     restart: unless-stopped
     user: "${PUID:-1000}:${PGID:-1000}"

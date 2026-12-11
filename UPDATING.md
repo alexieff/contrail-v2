@@ -20,7 +20,7 @@ That's it — `./data` is reattached automatically, so your history and settings
 ## Plain `docker run`
 
 ```bash
-docker pull ghcr.io/alexieff/radar-dash:1.11.1
+docker pull ghcr.io/alexieff/radar-dash:1.12.0
 
 docker stop radar-dash && docker rm radar-dash
 
@@ -29,7 +29,7 @@ docker run -d --name radar-dash \
   -v "$(pwd)/data:/app/data" \
   --env-file .env \
   --restart unless-stopped \
-  ghcr.io/alexieff/radar-dash:1.11.1
+  ghcr.io/alexieff/radar-dash:1.12.0
 ```
 
 ## Verifying the update
