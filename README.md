@@ -239,7 +239,7 @@ tokens, connection failures, and timeouts receive actionable status messages.
 ## Running in Docker
 
 You can run `radar-dash` using the versioned, multi-architecture Docker image
-`ghcr.io/alexieff/radar-dash:1.11.1` (published by this repo's
+`ghcr.io/alexieff/radar-dash:1.12.0` (published by this repo's
 `docker-publish` workflow; multi-arch amd64/arm64 with provenance and SBOM).
 
 ### 1. Set up the compose file
