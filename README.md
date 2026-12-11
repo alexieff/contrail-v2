@@ -348,7 +348,7 @@ All configuration is via environment variables, loaded from a project-local `.en
 | `BRAND_NAME` / `BRAND_DOMAIN` | Header branding (purely cosmetic) |
 | `HOME_COUNTRY_ISO` | Domestic vs international breakdowns (default `US`) |
 | `HEADER_TAGLINE` | Header tagline next to the brand (default `Live`) |
-| `MAP_TILE_URL` + `MAP_TILE_API_KEY` | Basemap for all maps; `{key}` in the URL is replaced server-side. CARTO requires a free key since Sept 2026 — append `?key={key}`. Also `MAP_TILE_SUBDOMAINS/ATTRIBUTION/MAX_ZOOM` |
+| `MAP_TILE_URL` + `MAP_TILE_API_KEY` | Basemap for all maps; `{key}` in the URL is replaced server-side (out of Git, but browser-visible by design — use a public basemaps key). CARTO requires a free key since Sept 2026 — append `?key={key}`. Also `MAP_TILE_SUBDOMAINS/ATTRIBUTION/MAX_ZOOM` |
 | `TRUST_PROXY` | Reverse-proxy hops to trust for client IPs (unset = direct access, `X-Forwarded-For` ignored) |
 | `ADMIN_TOKEN` | Protects `/admin/*` — see Security below |
 
