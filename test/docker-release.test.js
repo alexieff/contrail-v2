@@ -4,13 +4,17 @@ const fs = require('node:fs');
 
 const read = file => fs.readFileSync(file, 'utf8');
 
+// The compose example must pin THIS fork's published image at the current
+// package.json version — a release that bumps one without the other fails here.
+const { version } = require('../package.json');
+
 test('published container supports non-root local and remote feeder detection', () => {
   const dockerfile = read('Dockerfile');
   assert.match(dockerfile, /apk add --no-cache docker-cli openssh-client sshpass/);
   assert.match(dockerfile, /USER node/);
 
   const compose = read('docker-compose.yml.example');
-  assert.match(compose, /image: tempeduck\/radar-dash:1\.11\.1/);
+  assert.match(compose, new RegExp(`image: ghcr\\.io/alexieff/radar-dash:${version.replaceAll('.', '\\.')}`));
   assert.match(compose, /user: "\$\{PUID:-1000\}:\$\{PGID:-1000\}"/);
   assert.match(compose, /\/var\/run\/docker\.sock/);
   assert.match(compose, /DOCKER_GID/);
